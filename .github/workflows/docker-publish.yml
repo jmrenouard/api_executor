@@ -13,6 +13,11 @@ name: Docker Container Publish
         required: false
         default: ''
         type: string
+      overview_only:
+        description: 'Update Docker Hub repository overview only (skip container image build and push)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ concurrency:
 jobs:
   docker-hub-publish:
     name: Build & Publish Multi-Arch Docker Image
+    if: inputs.overview_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,3 +119,98 @@ jobs:
           FIRST_TAG=$(echo "$DOCKER_TAGS" | head -n 1)
           echo "Inspecting manifest for: ${FIRST_TAG}"
           docker buildx imagetools inspect "${FIRST_TAG}"
+
+  docker-hub-overview:
+    name: Sync Docker Hub Repository Overview
+    needs: [docker-hub-publish]
+    if: always() && !cancelled() && (inputs.overview_only == true || needs.docker-hub-publish.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Sync Docker Hub Overview
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_TOKEN }}
+          OVERVIEW_PATH: docker/DOCKERHUB_OVERVIEW.md
+        run: |
+          if [ -z "$DOCKERHUB_USER" ] || [ -z "$DOCKERHUB_PASS" ]; then
+            echo "::error::Missing DOCKERHUB_USERNAME or DOCKERHUB_TOKEN in GitHub repository secrets. Overview sync aborted."
+            exit 1
+          fi
+          python3 - <<'PYEOF'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          overview_path = os.environ["OVERVIEW_PATH"]
+          user = os.environ["DOCKERHUB_USER"]
+          secret = os.environ["DOCKERHUB_PASS"]
+
+          with open(overview_path, "r", encoding="utf-8") as fh:
+              full_desc = fh.read()
+
+          byte_len = len(full_desc.encode("utf-8"))
+          if byte_len == 0 or byte_len > 25000:
+              print(f"Overview byte length {byte_len} out of bounds (1..25000).", file=sys.stderr)
+              sys.exit(1)
+
+          def post_json(url, payload):
+              data = json.dumps(payload).encode("utf-8")
+              req = urllib.request.Request(
+                  url,
+                  data=data,
+                  headers={"Content-Type": "application/json", "Accept": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return resp.status, json.loads(resp.read().decode("utf-8"))
+
+          auth_header = None
+          for url, payload, key, scheme in [
+              ("https://hub.docker.com/v2/auth/token", {"identifier": user, "secret": secret}, "access_token", "Bearer"),
+              ("https://hub.docker.com/v2/users/login/", {"username": user, "password": secret}, "token", "JWT"),
+          ]:
+              try:
+                  status, body = post_json(url, payload)
+                  if status == 200 and body.get(key):
+                      auth_header = f"{scheme} {body[key]}"
+                      break
+              except urllib.error.HTTPError as exc:
+                  print(f"Auth attempt to {url} returned HTTP {exc.code}", file=sys.stderr)
+              except Exception as exc:
+                  print(f"Auth attempt to {url} failed: {exc}", file=sys.stderr)
+
+          if not auth_header:
+              print("Failed to authenticate against Docker Hub API.", file=sys.stderr)
+              sys.exit(1)
+
+          patch_url = "https://hub.docker.com/v2/repositories/jmrenouard/api_executor/"
+          patch_payload = {
+              "description": "Zero-Trust Go remote command executor, 307 plugins, async jobs, HITL/MicroLLM & MCP server.",
+              "full_description": full_desc,
+          }
+          patch_req = urllib.request.Request(
+              patch_url,
+              data=json.dumps(patch_payload).encode("utf-8"),
+              headers={
+                  "Authorization": auth_header,
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+              },
+              method="PATCH",
+          )
+          try:
+              with urllib.request.urlopen(patch_req, timeout=20) as resp:
+                  print(f"Docker Hub overview updated successfully (HTTP {resp.status}, {byte_len} bytes).")
+          except urllib.error.HTTPError as exc:
+              err_body = exc.read().decode("utf-8", errors="replace")
+              print(f"Docker Hub PATCH failed with HTTP {exc.code}: {err_body}", file=sys.stderr)
+              sys.exit(1)
+          PYEOF

@@ -738,3 +738,50 @@ func TestMkDocsDiataxisToolchainAndWorkflowSecurity(t *testing.T) {
 		}
 	}
 }
+
+func TestDockerHubOverviewCompletenessAndLimits(t *testing.T) {
+	overviewBytes, err := os.ReadFile("../docker/DOCKERHUB_OVERVIEW.md")
+	if err != nil {
+		t.Fatalf("failed to read ../docker/DOCKERHUB_OVERVIEW.md: %v", err)
+	}
+	if len(overviewBytes) <= 2000 || len(overviewBytes) > 25000 {
+		t.Fatalf("expected DOCKERHUB_OVERVIEW.md size in (2000, 25000] bytes, got %d", len(overviewBytes))
+	}
+
+	overview := string(overviewBytes)
+	for _, forbidden := range []string{"](docs/", "](../", "](./", "```mermaid"} {
+		if strings.Contains(overview, forbidden) {
+			t.Errorf("DOCKERHUB_OVERVIEW.md must not contain relative link or unsupported Mermaid block %q", forbidden)
+		}
+	}
+
+	requiredMarkers := []string{
+		"jmrenouard/api_executor",
+		"10001:10001",
+		"linux/amd64",
+		"linux/arm64",
+		"/health",
+		"/readyz",
+		"/api/v1/mcp",
+		"/api/v1/jobs",
+		"/api/v1/approvals",
+		"cosign verify",
+		"https://api-executor.lightpath.fr/",
+	}
+	for _, marker := range requiredMarkers {
+		if !strings.Contains(overview, marker) {
+			t.Errorf("expected DOCKERHUB_OVERVIEW.md to contain %q", marker)
+		}
+	}
+
+	wfBytes, err := os.ReadFile("../.github/workflows/docker-publish.yml")
+	if err != nil {
+		t.Fatalf("failed to read ../.github/workflows/docker-publish.yml: %v", err)
+	}
+	wf := string(wfBytes)
+	for _, marker := range []string{"docker-hub-overview:", "overview_only", "docker/DOCKERHUB_OVERVIEW.md"} {
+		if !strings.Contains(wf, marker) {
+			t.Errorf("expected docker-publish.yml to contain %q", marker)
+		}
+	}
+}

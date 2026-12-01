@@ -13,6 +13,18 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-090` — Comprehensive Docker Hub Repository Overview & Automated Sync Workflow (`Issue #180`)
+
+- **Date**: 2026-12-01
+- **GitHub Issue / Branch**: `#180` — `docs/issue-180-dockerhub-overview`
+- **Request**: Author a complete Docker Hub overview for `https://hub.docker.com/r/jmrenouard/api_executor` and automate synchronization in CI/CD.
+- **Changes**:
+  - Created [`docker/DOCKERHUB_OVERVIEW.md`](../docker/DOCKERHUB_OVERVIEW.md): Comprehensive English overview strictly under Docker Hub's `25,000`-byte `full_description` cap using absolute links only, documenting Zero-Trust command execution, HTTPS/TLS 1.3 default, `307` plugins across 10 domains, HITL + `MicroLLM` (`microllm.guard.v1`) + `CISBenchmarks` (`cis.mcp.contract.v1`), SHA-256 audit + MCP replay, async priority jobs + SSE streaming, `/health`/`/readyz` probes, OTLP push/pull, 10-tab Web Console, multi-arch tags (`linux/amd64`, `linux/arm64`), rootless `10001:10001` Compose deployment, Cosign verification, and Diataxis portal links.
+  - Modified [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml): Added `overview_only` `workflow_dispatch` input and least-privilege `docker-hub-overview` job syncing `docker/DOCKERHUB_OVERVIEW.md` to `https://hub.docker.com/v2/repositories/jmrenouard/api_executor/` via Python stdlib.
+  - Modified [`docs/branding_test.go`](branding_test.go): Added `TestDockerHubOverviewCompletenessAndLimits` asserting byte bounds, zero relative links/Mermaid fences, required sections, and workflow markers.
+- **Result**:
+  - Verified YAML syntax (`yaml.safe_load`), `go vet ./...`, `go test -count=1 -p 1 -cover ./docs/...` (`100.0%`), `go test -count=1 ./...` (`950 passed in 14 packages`), and `pytest tests/ -v` (`25 passed in 23.33s`).
+
 ### `ACT-089` — Diataxis Documentation & Reference Sync for Health Probes, OTLP Pusher, SSE Stream, Jobs Config, and HITL Web UI (`Issue #178`)
 
 - **Date**: 2026-11-24
