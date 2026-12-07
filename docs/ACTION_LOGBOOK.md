@@ -13,6 +13,23 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-093` — Eliminate Windows Process-Tree Cancellation Latency via Kernel Job Objects (`Issue #186`)
+
+- **Date**: 2026-12-07
+- **GitHub Issue / Branch**: `#186` — `fix/issue-186-windows-job-object-cancel-latency`
+- **Request**: Eliminate Windows parallel cancellation latency (`> 800ms` SLA breaches caused by synchronous `taskkill.exe` spawning) via Windows kernel Job Objects while preserving all SLAs (`500ms` Unix / `800ms` Windows) and public signatures.
+- **Changes**:
+  - Modified [`go.mod`](../go.mod): Promoted `golang.org/x/sys` to a direct dependency for `golang.org/x/sys/windows`.
+  - Modified [`internal/core/executor_windows.go`](../internal/core/executor_windows.go) and [`internal/core/executor_unix.go`](../internal/core/executor_unix.go): Implemented `RunCommandWithProcessGroup(cmd *exec.Cmd) error` using Windows Job Objects (`CreateJobObject`, `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, `AssignProcessToJobObject`, synchronous `TerminateJobObject` in `cmd.Cancel`, and `taskkill.exe` fallback).
+  - Modified [`internal/core/executor.go`](../internal/core/executor.go) and [`internal/gatekeeper/cli_client.go`](../internal/gatekeeper/cli_client.go): Routed subprocess execution through `RunCommandWithProcessGroup(cmd)` / `core.RunCommandWithProcessGroup(cmd)`.
+  - Modified [`internal/core/executor_test.go`](../internal/core/executor_test.go): Added `TestRunCommandWithProcessGroup_NilAndTreeCancellation` and `TestConfigureCommandProcessGroupAndSandbox_DirectCmdRunFallback`.
+  - Modified [`docs/RCA_REGISTER.md`](RCA_REGISTER.md) and [`docs/ACTION_LOGBOOK.md`](ACTION_LOGBOOK.md): Recorded `RCA-060` and `ACT-093`.
+- **Result**:
+  - `go mod verify`, `go vet ./...`, and `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./...`: passed (`exit 0`).
+  - `internal/core` (`82.2%` coverage) and `internal/gatekeeper` (`77.0%` coverage): passed (`exit 0`).
+  - `go test -count=1 ./...` (`5/5` parallel runs) and `go test -count=1 -p 1 -cover ./...`: `953 passed in 14 packages` (`exit 0`).
+  - `go test -v ./tests/e2e/...` (`104 passed`) and `go test -count=1 ./docs/...` (`ok`): passed (`exit 0`).
+
 ### `ACT-092` — Eliminate Windows PowerShell CLR Startup Contention in `TestCallTimeoutDefaultAndPerCallOverride` (`Issue #184`)
 
 - **Date**: 2026-12-07

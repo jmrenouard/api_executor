@@ -3,6 +3,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -50,4 +51,12 @@ func ConfigureCommandProcessGroupAndSandbox(cmd *exec.Cmd, sandbox SandboxConfig
 // is canceled on timeout, the entire process group (including child/grandchild processes) is killed.
 func configureCommandProcessGroup(cmd *exec.Cmd) {
 	_ = ConfigureCommandProcessGroupAndSandbox(cmd, DefaultSandboxConfig())
+}
+
+// RunCommandWithProcessGroup runs cmd inside the configured process group on Unix platforms.
+func RunCommandWithProcessGroup(cmd *exec.Cmd) error {
+	if cmd == nil {
+		return errors.New("nil exec.Cmd")
+	}
+	return cmd.Run()
 }

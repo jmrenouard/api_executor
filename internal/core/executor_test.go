@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -531,5 +532,141 @@ func TestWrapContainerSandboxCommand_RootRejected(t *testing.T) {
 	}
 	if !errors.Is(err, ErrRootExecutionForbidden) {
 		t.Errorf("expected ErrRootExecutionForbidden, got %v", err)
+	}
+}
+
+type testMarkerWriter struct {
+	mu     sync.Mutex
+	buf    strings.Builder
+	marker string
+	once   sync.Once
+	ready  chan struct{}
+}
+
+func newTestMarkerWriter(marker string) *testMarkerWriter {
+	return &testMarkerWriter{marker: marker, ready: make(chan struct{})}
+}
+
+func (w *testMarkerWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	_, _ = w.buf.Write(p)
+	matched := strings.Contains(w.buf.String(), w.marker)
+	w.mu.Unlock()
+	if matched {
+		w.once.Do(func() { close(w.ready) })
+	}
+	return len(p), nil
+}
+
+const executorTreeHelperArg = "executor-tree-helper-sleep"
+
+func TestExecutorTreeSubprocessHelper(t *testing.T) {
+	for _, arg := range os.Args[1:] {
+		if arg == executorTreeHelperArg {
+			fmt.Print("READY\n")
+			time.Sleep(30 * time.Second)
+			os.Exit(0)
+		}
+	}
+}
+
+func newMultiLevelTreeCommand(ctx context.Context) (*exec.Cmd, string) {
+	if runtime.GOOS == "windows" {
+		exe, err := os.Executable()
+		if err != nil || exe == "" {
+			exe = os.Args[0]
+		}
+		cmd := exec.CommandContext(ctx, "cmd", "/C", "%GO_EXECUTOR_HELPER_EXE%", "-test.run=^^TestExecutorTreeSubprocessHelper$", "--", executorTreeHelperArg)
+		cmd.Env = append(os.Environ(), `GO_EXECUTOR_HELPER_EXE="`+exe+`"`)
+		return cmd, "READY"
+	}
+	return exec.CommandContext(ctx, "sh", "-c", "sh -c 'echo READY; sleep 30'"), "READY"
+}
+
+func TestRunCommandWithProcessGroup_NilAndTreeCancellation(t *testing.T) {
+	if err := RunCommandWithProcessGroup(nil); err == nil {
+		t.Fatalf("expected error for nil exec.Cmd, got nil")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cmd, marker := newMultiLevelTreeCommand(ctx)
+	if err := ConfigureCommandProcessGroupAndSandbox(cmd, DefaultSandboxConfig()); err != nil {
+		t.Fatalf("ConfigureCommandProcessGroupAndSandbox failed: %v", err)
+	}
+	cmd.WaitDelay = 200 * time.Millisecond
+
+	writer := newTestMarkerWriter(marker)
+	cmd.Stdout = writer
+	cmd.Stderr = writer
+
+	done := make(chan error, 1)
+	go func() {
+		done <- RunCommandWithProcessGroup(cmd)
+	}()
+
+	select {
+	case <-writer.ready:
+	case err := <-done:
+		t.Fatalf("command exited before readiness marker %q: %v", marker, err)
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-done
+		t.Fatalf("timed out waiting for readiness marker %q", marker)
+	}
+
+	cancelStart := time.Now()
+	cancel()
+	runErr := <-done
+	cancelElapsed := time.Since(cancelStart)
+
+	if runErr == nil {
+		t.Fatalf("expected non-nil error after cancellation, got nil")
+	}
+	if cancelElapsed >= 500*time.Millisecond {
+		t.Errorf("expected multi-level tree cancellation under 500ms, took %v", cancelElapsed)
+	}
+}
+
+func TestConfigureCommandProcessGroupAndSandbox_DirectCmdRunFallback(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cmd, marker := newMultiLevelTreeCommand(ctx)
+	if err := ConfigureCommandProcessGroupAndSandbox(cmd, DefaultSandboxConfig()); err != nil {
+		t.Fatalf("ConfigureCommandProcessGroupAndSandbox failed: %v", err)
+	}
+	cmd.WaitDelay = 200 * time.Millisecond
+
+	writer := newTestMarkerWriter(marker)
+	cmd.Stdout = writer
+	cmd.Stderr = writer
+
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Run()
+	}()
+
+	select {
+	case <-writer.ready:
+	case err := <-done:
+		t.Fatalf("command exited before readiness marker %q: %v", marker, err)
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-done
+		t.Fatalf("timed out waiting for readiness marker %q", marker)
+	}
+
+	cancelStart := time.Now()
+	cancel()
+	runErr := <-done
+	cancelElapsed := time.Since(cancelStart)
+
+	if runErr == nil {
+		t.Fatalf("expected non-nil error after direct cmd.Run() cancellation, got nil")
+	}
+	if cancelElapsed >= 5*time.Second {
+		t.Errorf("expected direct cmd.Run() fallback cancellation under 5s, took %v", cancelElapsed)
 	}
 }
