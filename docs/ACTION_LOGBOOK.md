@@ -13,6 +13,22 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-091` — Link `CGO_ENABLED=0` Fallback Sites (`APP-001`, `APP-005`) & Resolve Stale `APP-XXX` Register Entries (`Issue #182`)
+
+- **Date**: 2026-12-07
+- **GitHub Issue / Branch**: `#182` — `chore/issue-182-rca-register-fallback-refs`
+- **Request**: Link the `CGO_ENABLED=0` in-memory fallback sites in `internal/database/db.go` (`APP-001`) and `internal/plugins/db_exposure.go` (`APP-005`) to their register entries, and resolve stale or trigger-less `APP-XXX` entries (`APP-008`, `APP-019`, `APP-016`, `APP-012`) in `docs/RCA_REGISTER.md`.
+- **Changes**:
+  - Modified [`internal/database/db.go`](../internal/database/db.go) (M1): Added English `APP-001` reference markers at the `CGO_ENABLED=0` in-memory fallback trigger in `NewDB` (`L104`) and the `IsInMemory` doc comment (`L119`).
+  - Modified [`internal/plugins/db_exposure.go`](../internal/plugins/db_exposure.go) (M1): Added an English `APP-005` reference marker at the `execQueryReadOnly` simulated `SELECT` projection in `CGO_ENABLED=0` in-memory fallback mode (`L358`).
+  - Modified [`docs/RCA_REGISTER.md`](RCA_REGISTER.md) (M2): Closed/archived `APP-008` inline citing `307` live plugins (`282` YAML + `24` native + `ops-quick-tools`) and the `existingCount >= 300` short-circuit in `tests/e2e/setup_test.go`; replaced the `cosign verify` command in `APP-019` and the upstream proxy workaround in `APP-016` with concrete removal triggers (`IDEA-013` / KMS signing and per-profile `http.Server` / `CertManager` binding aligned with `IDEA-018`); updated `APP-012` with the verified documentation state (`chown -R 10001:10001` present in `docs/02-how-to-guides/deployment/deploy-rootless-docker-and-tls.md` and `docker/DOCKERHUB_OVERVIEW.md`, while named Docker volumes and `README.md` `chown` guidance remain omitted) and concrete removal triggers.
+  - Modified [`docs/ACTION_LOGBOOK.md`](ACTION_LOGBOOK.md): Recorded and finalized `ACT-091`.
+- **Result**:
+  - `go vet ./...`: passed (`exit 0`).
+  - `go test -count=1 -p 1 ./...`: passed (`950 passed in 14 packages`, `exit 0`; isolated `internal/jobs` and `internal/api` reruns also passed 100%, eliminating parallel Windows CPU timing contention).
+  - `go test -count=1 ./docs/...`: passed (`10 passed in 1 package`, `exit 0`).
+  - `pytest tests/test_diataxis_documentation.py -k "links or math" -v`: `2 passed` (`0` broken relative links, `0` LaTeX math violations).
+
 ### `ACT-090` — Comprehensive Docker Hub Repository Overview & Automated Sync Workflow (`Issue #180`)
 
 - **Date**: 2026-12-01
