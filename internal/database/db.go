@@ -101,7 +101,7 @@ func NewDB(dataSourceName string) (*DB, error) {
 
 	if err = db.Ping(); err != nil {
 		_ = db.Close()
-		// Fallback to thread-safe in-memory storage when compiled with CGO_ENABLED=0
+		// APP-001: Fallback to pure-Go thread-safe in-memory storage when compiled with CGO_ENABLED=0
 		if strings.Contains(err.Error(), "CGO_ENABLED=0") {
 			return &DB{inMemory: true, dsn: trimmed}, nil
 		}
@@ -116,7 +116,7 @@ func NewDB(dataSourceName string) (*DB, error) {
 	return res, nil
 }
 
-// IsInMemory reports whether the DB is operating in pure-Go in-memory fallback mode (when CGO_ENABLED=0).
+// IsInMemory reports whether the DB is operating in pure-Go in-memory fallback mode (CGO_ENABLED=0; see APP-001).
 func (db *DB) IsInMemory() bool {
 	if db == nil {
 		return true

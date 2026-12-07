@@ -355,7 +355,7 @@ func (p *DatabaseExposurePlugin) execQueryReadOnly(ctx context.Context, params m
 		}
 	}
 
-	// Support in-memory fallback when CGO_ENABLED=0
+	// APP-005: Simulated SELECT projection over action_history in pure-Go CGO_ENABLED=0 in-memory fallback mode
 	if p.db.IsInMemory() {
 		records, err := p.db.ListActions(maxRows)
 		if err != nil {
