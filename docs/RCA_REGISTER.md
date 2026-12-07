@@ -884,6 +884,19 @@ This living governance register records all errors encountered, technical dead-e
 - **Result & Non-Regression Test**:
   Verified by `go mod verify`, `go vet ./...`, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `5/5` parallel `go test -count=1 ./...` runs (`953 passed in 14 packages`), `go test -count=1 -p 1 -cover ./...` (`953 passed`), `go test -v ./tests/e2e/...` (`104 passed`), and `go test -count=1 ./docs/...`.
 
+### `RCA-061` — Blind Startup Sleeps & Global `PING.EXE` Orphan Checks in `internal/jobs` Cancellation Tests (`Issue #188`)
+- **Date**: `2026-12-07`
+- **Observed Symptom**:
+  In `internal/jobs/m1_stress_challenge_test.go`, `TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans` and `TestChallenger_Cancellation_RunningJobViaEngine` used fixed startup sleeps (`200ms` / `100ms`) before cancellation and queried system-wide `PING.EXE` instances via `tasklist` / `taskkill`, risking vacuous child-tree checks under Windows CPU contention or interference with unrelated `PING.EXE` processes.
+- **Root Cause Analysis (5 Whys)**:
+  1. *Why could child-tree checks race with subprocess startup?* The tests slept fixed intervals instead of waiting for deterministic child stdout readiness markers, and `TestChallenger_Cancellation_RunningJobViaEngine` signaled `runningCmdStarted` before `ExecuteCommandWithContext` launched `powershell.exe`.
+  2. *Why did orphan verification risk cross-process interference?* `tasklist /FI "IMAGENAME eq PING.EXE"` matched all `PING.EXE` processes host-wide instead of scoping to descendants of `os.Getpid()`.
+  3. *Root Cause*: Non-deterministic sleep synchronization and unscoped process-name orphan checks in `internal/jobs/m1_stress_challenge_test.go`.
+- **Applied Change / Fix**:
+  Added `readyMarkerWriter` in `internal/jobs/m1_stress_challenge_test.go` (`"127.0.0.1"` / `"READY"` readiness waits) and `childProcessSnapshot` (`snapshotDescendantProcesses` using `CreateToolhelp32Snapshot` BFS over `ParentProcessID` + pre-cancel `OpenProcess` handle capture + `GetExitCodeProcess` polling in `internal/jobs/m1_stress_challenge_test_windows.go`, plus Unix no-op stubs in `internal/jobs/m1_stress_challenge_test_unix.go`), keeping `500ms` / `800ms` thresholds unchanged.
+- **Result & Non-Regression Test**:
+  Verified by `go vet ./internal/jobs/...`, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o NUL ./internal/jobs`, `go test -v -count=1 -cover -run "TestChallenger_Cancellation_" ./internal/jobs/...` (`3.5478ms` and `20.9955ms` cancellation latencies, `45.3%` coverage), and `go test -count=1 -cover ./internal/jobs/...` (`83.9%` coverage).
+
 ---
 
 ## 2. Technical Dead-Ends & Abandoned Leads (`IMP-XXX`)

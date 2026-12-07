@@ -13,6 +13,22 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-094` — Deterministic Subprocess Readiness & Scoped Windows Orphan Verification in `internal/jobs` (`Issue #188`)
+
+- **Date**: 2026-12-07
+- **GitHub Issue / Branch**: `#188` — `fix/issue-188-jobs-readiness-scoped-orphans`
+- **Request**: Eliminate blind startup sleeps and global `tasklist`/`taskkill` `PING.EXE` cross-process interference in `TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans` and `TestChallenger_Cancellation_RunningJobViaEngine` while keeping all cancellation thresholds (`500ms` Unix / `800ms` Windows) unchanged.
+- **Changes**:
+  - Created [`internal/jobs/m1_stress_challenge_test_windows.go`](../internal/jobs/m1_stress_challenge_test_windows.go) (`//go:build windows`): Implemented `childProcessSnapshot` and `snapshotDescendantProcesses` using `CreateToolhelp32Snapshot` BFS over `ParentProcessID` from `os.Getpid()`, pre-cancel `OpenProcess` handle capture, and `GetExitCodeProcess` polling (`WaitExitedAndVerify`) scoped strictly to captured descendants.
+  - Created [`internal/jobs/m1_stress_challenge_test_unix.go`](../internal/jobs/m1_stress_challenge_test_unix.go) (`//go:build !windows`): Implemented no-op `childProcessSnapshot` stubs for clean Linux/macOS CI builds.
+  - Modified [`internal/jobs/m1_stress_challenge_test.go`](../internal/jobs/m1_stress_challenge_test.go): Added thread-safe `readyMarkerWriter`, switched `TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans` to `"127.0.0.1"` / `"READY"` readiness synchronization (`5s` timeout) and scoped `PING.EXE` snapshot checks (`snap.Count() > 0`, `WaitExitedAndVerify`), and switched `TestChallenger_Cancellation_RunningJobViaEngine` to `"READY"` stdout synchronization (`12s` safety timeout).
+  - Modified [`docs/RCA_REGISTER.md`](RCA_REGISTER.md) and [`docs/ACTION_LOGBOOK.md`](ACTION_LOGBOOK.md): Recorded `RCA-061` and `ACT-094`.
+- **Result**:
+  - `go vet ./internal/jobs/...`: passed (`exit 0`).
+  - `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o NUL ./internal/jobs`: passed (`exit 0`, zero untracked binaries).
+  - `go test -v -count=1 -cover -run "TestChallenger_Cancellation_" ./internal/jobs/...`: `4 passed` (`3.5478ms` and `20.9955ms` cancellation latencies, `45.3%` targeted coverage, `3.663s`, `exit 0`).
+  - `go test -count=1 -cover ./internal/jobs/...`: `50 passed`, `83.9%` statement coverage (`4.983s`, `exit 0`).
+
 ### `ACT-093` — Eliminate Windows Process-Tree Cancellation Latency via Kernel Job Objects (`Issue #186`)
 
 - **Date**: 2026-12-07
