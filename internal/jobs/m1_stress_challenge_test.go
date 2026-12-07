@@ -6,7 +6,6 @@ import (
 	"io"
 	"math/rand"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -211,9 +210,36 @@ func TestChallenger_Cancellation_EngineQueuedJobCancel(t *testing.T) {
 	}
 }
 
+type readyMarkerWriter struct {
+	mu      sync.Mutex
+	buf     strings.Builder
+	marker  string
+	readyCh chan struct{}
+	once    sync.Once
+}
+
+func newReadyMarkerWriter(marker string) *readyMarkerWriter {
+	return &readyMarkerWriter{
+		marker:  marker,
+		readyCh: make(chan struct{}),
+	}
+}
+
+func (w *readyMarkerWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	_, _ = w.buf.Write(p)
+	matched := strings.Contains(w.buf.String(), w.marker)
+	w.mu.Unlock()
+	if matched {
+		w.once.Do(func() { close(w.readyCh) })
+	}
+	return len(p), nil
+}
+
 func TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans(t *testing.T) {
-	// Build a command that creates a child process hierarchy
+	// Build a command that creates a child process hierarchy and emits a readiness marker
 	var cmdDef core.CommandDefinition
+	var readyMarker string
 	if runtime.GOOS == "windows" {
 		// cmd.exe spawns ping.exe as a child process which pings 127.0.0.1 30 times
 		cmdDef = core.CommandDefinition{
@@ -221,17 +247,21 @@ func TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans(t *test
 			Command: "cmd",
 			Args:    []string{"/C", "ping", "-n", "30", "127.0.0.1"},
 		}
+		readyMarker = "127.0.0.1"
 	} else {
-		// sh spawns sleep 30
+		// sh emits READY and spawns sleep 30
 		cmdDef = core.CommandDefinition{
 			Name:    "deep-child-tree",
 			Command: "sh",
-			Args:    []string{"-c", "sleep 30"},
+			Args:    []string{"-c", "echo READY && sleep 30"},
 		}
+		readyMarker = "READY"
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
+	readyWriter := newReadyMarkerWriter(readyMarker)
 	var execDuration time.Duration
 	var execErr error
 	done := make(chan struct{})
@@ -239,12 +269,38 @@ func TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans(t *test
 	go func() {
 		defer close(done)
 		start := time.Now()
-		_, execErr = core.ExecuteCommandWithContext(ctx, cmdDef, 40*time.Second, nil)
+		_, execErr = core.ExecuteCommandWithContext(ctx, cmdDef, 40*time.Second, readyWriter)
 		execDuration = time.Since(start)
 	}()
 
-	// Wait 200ms to ensure the parent process and its child (powershell/sleep) are fully running
-	time.Sleep(200 * time.Millisecond)
+	// Wait deterministically for the child process to emit its readiness marker
+	select {
+	case <-readyWriter.readyCh:
+	case <-done:
+		cancel()
+		t.Fatalf("subprocess exited before readiness marker %q (err=%v)", readyMarker, execErr)
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-done
+		t.Fatalf("timed out waiting 5s for subprocess readiness marker %q", readyMarker)
+	}
+
+	var snap *childProcessSnapshot
+	if runtime.GOOS == "windows" {
+		var snapErr error
+		snap, snapErr = snapshotDescendantProcesses(uint32(os.Getpid()), "PING.EXE")
+		if snapErr != nil {
+			cancel()
+			<-done
+			t.Fatalf("failed to snapshot descendant processes: %v", snapErr)
+		}
+		defer snap.Close()
+		if snap.Count() == 0 {
+			cancel()
+			<-done
+			t.Fatalf("expected at least 1 descendant PING.EXE process before cancellation, got 0")
+		}
+	}
 
 	// Measure cancellation latency strictly from cancel() call to ExecuteCommandWithContext return
 	cancelStart := time.Now()
@@ -274,21 +330,9 @@ func TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans(t *test
 		t.Errorf("expected IsCommandCancelled(execErr) == true, got %v", execErr)
 	}
 
-	// Verify no orphaned child processes remain
+	// Verify no orphaned child processes from this test's process tree remain
 	if runtime.GOOS == "windows" {
-		// Brief pause for OS process table update
-		time.Sleep(150 * time.Millisecond)
-
-		// Check if PING.EXE child process is still alive
-		out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq PING.EXE").CombinedOutput()
-		if err == nil {
-			outputStr := string(out)
-			if strings.Contains(strings.ToUpper(outputStr), "PING.EXE") {
-				t.Errorf("ORPHAN PROCESS DETECTED on Windows: child process PING.EXE still running:\n%s", outputStr)
-				// Clean up orphan so host machine stays clean
-				_ = exec.Command("taskkill", "/F", "/IM", "PING.EXE").Run()
-			}
-		}
+		snap.WaitExitedAndVerify(t, 150*time.Millisecond)
 	}
 }
 
@@ -297,27 +341,29 @@ func TestChallenger_Cancellation_RunningJobViaEngine(t *testing.T) {
 	cfg := DefaultEngineConfig()
 	cfg.WorkersCount = 2
 
-	var runningCmdStarted sync.WaitGroup
-	runningCmdStarted.Add(1)
+	readyWriter := newReadyMarkerWriter("READY")
 
 	executor := func(ctx context.Context, job *Job, logWriter io.Writer) (any, error) {
 		if job.Action == "cancellable-sleep" {
-			runningCmdStarted.Done()
 			var cmdDef core.CommandDefinition
 			if runtime.GOOS == "windows" {
 				cmdDef = core.CommandDefinition{
 					Name:    "sleep-cmd",
 					Command: "powershell",
-					Args:    []string{"-NoProfile", "-Command", "Start-Sleep -Seconds 20"},
+					Args:    []string{"-NoProfile", "-Command", "Write-Output READY; Start-Sleep -Seconds 20"},
 				}
 			} else {
 				cmdDef = core.CommandDefinition{
 					Name:    "sleep-cmd",
 					Command: "sh",
-					Args:    []string{"-c", "sleep 20"},
+					Args:    []string{"-c", "echo READY; sleep 20"},
 				}
 			}
-			return core.ExecuteCommandWithContext(ctx, cmdDef, 25*time.Second, logWriter)
+			var outWriter io.Writer = readyWriter
+			if logWriter != nil {
+				outWriter = io.MultiWriter(logWriter, readyWriter)
+			}
+			return core.ExecuteCommandWithContext(ctx, cmdDef, 25*time.Second, outWriter)
 		}
 		return "ok", nil
 	}
@@ -341,9 +387,12 @@ func TestChallenger_Cancellation_RunningJobViaEngine(t *testing.T) {
 		t.Fatalf("failed to enqueue: %v", err)
 	}
 
-	// Wait until subprocess is actually running
-	runningCmdStarted.Wait()
-	time.Sleep(100 * time.Millisecond)
+	// Wait deterministically until subprocess emits READY
+	select {
+	case <-readyWriter.readyCh:
+	case <-time.After(12 * time.Second):
+		t.Fatalf("timed out waiting 12s for subprocess READY marker")
+	}
 
 	// Cancel the running job via Engine
 	cancelStart := time.Now()
