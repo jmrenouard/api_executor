@@ -857,6 +857,21 @@ This living governance register records all errors encountered, technical dead-e
 - **Result & Non-Regression Test**:
   Verified by `internal/api/health_handlers_test.go` and `internal/api/router_test.go`.
 
+### `RCA-059` — Windows PowerShell CLR Startup Contention Inside `2s` Per-Call Timeout Override Window in `TestCallTimeoutDefaultAndPerCallOverride` (`Issue #184`)
+- **Date**: `2026-12-07`
+- **Observed Symptom**:
+  `TestCallTimeoutDefaultAndPerCallOverride` in `internal/api/metrics_timeout_test.go` failed intermittently under both sequential (`go test -count=1 -p 1 ./...`, `4.74s`, `HTTP 500`, `timed_out: true`, `output: ""`) and parallel (`go test -count=1 ./...`, `4.63s`, `HTTP 500`, `timed_out: true`, `output: "done\r\n"`) Windows test runs on `main` (`348b1d4`), despite Step 3 overriding `action-short-default` with a `2s` timeout for a `250ms` sleep.
+- **Root Cause Analysis (5 Whys)**:
+  1. *Why did Step 3 time out under a `2s` override when the command only slept `250ms`?* Because `setupTestEnvForMetricsAndTimeout` on Windows configured `action-short-default` as `powershell -NoProfile -Command "Start-Sleep -Milliseconds 250; Write-Output done"`.
+  2. *Why did `powershell.exe` consume more than `1.75s` outside the `250ms` sleep?* Windows PowerShell 5.1 initializes the full .NET CLR runtime on every process launch (`~2.0s` even on an idle host with redirected stdout).
+  3. *Why did parallel and sequential `go test` runs worsen the failure?* CPU contention from concurrent test binaries or recent suite activity pushed PowerShell CLR startup + `250ms` sleep + process teardown past the `2.0s` context deadline, causing `execCtx.Err()` (`context.DeadlineExceeded`) to classify the execution as timed out.
+  4. *Root Cause*: Relying on heavy `powershell.exe` CLR process startup inside a `2s` timing-sensitive test command (`action-short-default`) instead of a lightweight deterministic native subprocess.
+- **Applied Change / Fix**:
+  1. Added `const timeoutHelperArg = "metrics-timeout-helper-sleep-250ms"` and `TestMetricsTimeoutSubprocessHelper(t *testing.T)` in `internal/api/metrics_timeout_test.go` (returns immediately in `0.00s` on normal `go test` invocations; sleeps `250ms`, prints `"done\n"`, and calls `os.Exit(0)` when invoked with `timeoutHelperArg`).
+  2. Updated `setupTestEnvForMetricsAndTimeout` on Windows (`runtime.GOOS == "windows"`) so `action-short-default` executes `os.Executable()` (fallback `os.Args[0]`) with `Args: []string{"-test.run=^TestMetricsTimeoutSubprocessHelper$", "--", timeoutHelperArg}` and `Timeout: "50ms"`, while keeping `action-slow` (`powershell`) and all test assertions unchanged.
+- **Result & Non-Regression Test**:
+  Verified by `go vet ./internal/api/...` (`exit 0`), `5` consecutive runs of `go test -count=1 ./internal/api/...` (`529 passed` across all `5` runs), and `go test -v -count=1 -cover -run "TestCallTimeoutDefaultAndPerCallOverride|TestMetricsTimeoutSubprocessHelper" ./internal/api/...` (`0.00s` / `1.88s`, package coverage `85.9%`).
+
 ---
 
 ## 2. Technical Dead-Ends & Abandoned Leads (`IMP-XXX`)

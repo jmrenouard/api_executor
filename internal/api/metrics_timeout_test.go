@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,6 +19,18 @@ import (
 	"go-admin-tool/internal/core"
 	"go-admin-tool/internal/database"
 )
+
+const timeoutHelperArg = "metrics-timeout-helper-sleep-250ms"
+
+func TestMetricsTimeoutSubprocessHelper(t *testing.T) {
+	for _, arg := range os.Args {
+		if arg == timeoutHelperArg {
+			time.Sleep(250 * time.Millisecond)
+			fmt.Print("done\n")
+			os.Exit(0)
+		}
+	}
+}
 
 func setupTestEnvForMetricsAndTimeout(t *testing.T) *APIEnv {
 	t.Helper()
@@ -40,10 +53,14 @@ func setupTestEnvForMetricsAndTimeout(t *testing.T) *APIEnv {
 			Command: "powershell",
 			Args:    []string{"-NoProfile", "-Command", "Start-Sleep -Seconds 5"},
 		}
+		selfExe, err := os.Executable()
+		if err != nil {
+			selfExe = os.Args[0]
+		}
 		fastOverrideCmd = core.CommandDefinition{
 			Name:    "action-short-default",
-			Command: "powershell",
-			Args:    []string{"-NoProfile", "-Command", "Start-Sleep -Milliseconds 250; Write-Output done"},
+			Command: selfExe,
+			Args:    []string{"-test.run=^TestMetricsTimeoutSubprocessHelper$", "--", timeoutHelperArg},
 			Timeout: "50ms", // too short by default, unless overridden at call time
 		}
 	} else {

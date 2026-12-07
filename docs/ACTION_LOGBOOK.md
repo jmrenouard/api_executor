@@ -13,6 +13,21 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-092` — Eliminate Windows PowerShell CLR Startup Contention in `TestCallTimeoutDefaultAndPerCallOverride` (`Issue #184`)
+
+- **Date**: 2026-12-07
+- **GitHub Issue / Branch**: `#184` — `fix/issue-184-windows-timeout-override-test-contention`
+- **Request**: Eliminate pre-existing Windows timing-contention flakiness in `TestCallTimeoutDefaultAndPerCallOverride` (`action-short-default` `2s` per-call override) caused by `powershell.exe` CLR startup latency under sequential and parallel `go test` runs, while keeping all timeout durations, payloads, and assertions unchanged.
+- **Changes**:
+  - Modified [`internal/api/metrics_timeout_test.go`](../internal/api/metrics_timeout_test.go): Added `timeoutHelperArg` (`"metrics-timeout-helper-sleep-250ms"`) and `TestMetricsTimeoutSubprocessHelper` (returns immediately during normal `go test` runs; sleeps `250ms`, prints `"done\n"`, and exits `0` when invoked with `timeoutHelperArg`), and updated `setupTestEnvForMetricsAndTimeout` on `runtime.GOOS == "windows"` so `action-short-default` invokes `os.Executable()` (with `os.Args[0]` fallback) with `Args: []string{"-test.run=^TestMetricsTimeoutSubprocessHelper$", "--", timeoutHelperArg}` and `Timeout: "50ms"`, keeping `action-slow` (`powershell`) and all test assertions unchanged.
+  - Modified [`docs/RCA_REGISTER.md`](RCA_REGISTER.md): Recorded `RCA-059` documenting the PowerShell CLR startup contention root cause and subprocess helper fix.
+  - Modified [`docs/ACTION_LOGBOOK.md`](ACTION_LOGBOOK.md): Recorded `ACT-092` (PR and merge references to be finalized at PR creation/merge).
+- **Result**:
+  - `go vet ./internal/api/...`: passed (`exit 0`).
+  - `go test -count=1 ./internal/api/...` (`5` consecutive runs): passed (`529 passed` across `5/5` runs, `exit 0`).
+  - `go test -v -count=1 -cover -run "TestCallTimeoutDefaultAndPerCallOverride|TestMetricsTimeoutSubprocessHelper" ./internal/api/...`: passed (`TestMetricsTimeoutSubprocessHelper` `0.00s`, `TestCallTimeoutDefaultAndPerCallOverride` `1.88s`, `exit 0`).
+  - `go test -count=1 -cover ./internal/api/...`: passed (`529 passed`, `85.9%` statement coverage, `10.121s`, `exit 0`).
+
 ### `ACT-091` — Link `CGO_ENABLED=0` Fallback Sites (`APP-001`, `APP-005`) & Resolve Stale `APP-XXX` Register Entries (`Issue #182`)
 
 - **Date**: 2026-12-07
