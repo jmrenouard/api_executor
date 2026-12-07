@@ -187,7 +187,7 @@ func ExecuteCommandWithContext(ctx context.Context, commandDef CommandDefinition
 		cmd.Stderr = outBuf
 	}
 
-	err := cmd.Run()
+	err := RunCommandWithProcessGroup(cmd)
 	outputStr := outBuf.String()
 	if err != nil {
 		// If the executable itself could not be found/started, classify as a system error rather than timeout/cancel

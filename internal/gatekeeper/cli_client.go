@@ -100,7 +100,7 @@ func (c *CLIGatekeeper) Evaluate(ctx context.Context, req EvalRequest) EvalRespo
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
-	runErr := cmd.Run()
+	runErr := core.RunCommandWithProcessGroup(cmd)
 	lat := elapsedMs(start)
 
 	if execCtx.Err() != nil {

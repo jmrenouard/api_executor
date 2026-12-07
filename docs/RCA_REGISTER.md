@@ -872,6 +872,18 @@ This living governance register records all errors encountered, technical dead-e
 - **Result & Non-Regression Test**:
   Verified by `go vet ./internal/api/...` (`exit 0`), `5` consecutive runs of `go test -count=1 ./internal/api/...` (`529 passed` across all `5` runs), and `go test -v -count=1 -cover -run "TestCallTimeoutDefaultAndPerCallOverride|TestMetricsTimeoutSubprocessHelper" ./internal/api/...` (`0.00s` / `1.88s`, package coverage `85.9%`).
 
+### `RCA-060` — Windows `taskkill.exe` Spawn Latency on Process-Tree Cancellation (`Issue #186`)
+- **Date**: `2026-12-07`
+- **Observed Symptom**:
+  Under 14-package parallel `go test -count=1 ./...` execution on Windows (`main` at `348b1d4`), `TestChallenger_Cancellation_RunningSubprocessTree_LatencyAndOrphans` (`839.79ms` / `853.36ms`) and `TestChallenger_Cancellation_RunningJobViaEngine` (`815.26ms` / `826.87ms`) exceeded the `800ms` Windows cancellation latency SLA.
+- **Root Cause Analysis (5 Whys)**:
+  1. *Why did Windows process-tree cancellation exceed `800ms` under parallel load?* `ConfigureCommandProcessGroupAndSandbox` in `internal/core/executor_windows.go` spawned `exec.Command("taskkill", "/T", "/F", "/PID", pid).Run()` synchronously inside `cmd.Cancel`, incurring heavy process-creation and tree-enumeration overhead under concurrent `go test` CPU contention instead of terminating a kernel Job Object.
+  2. *Root Cause*: Missing Windows kernel Job Object lifecycle (`RunCommandWithProcessGroup` + `TerminateJobObject`) in `internal/core`.
+- **Applied Change / Fix**:
+  Promoted `golang.org/x/sys` in `go.mod`, implemented `RunCommandWithProcessGroup(cmd *exec.Cmd) error` in `internal/core/executor_windows.go` (`CreateJobObject`, `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, `AssignProcessToJobObject`, synchronous `TerminateJobObject` in `cmd.Cancel` with `taskkill.exe` fallback) and `internal/core/executor_unix.go`, wired `internal/core/executor.go` and `internal/gatekeeper/cli_client.go`, and added `TestRunCommandWithProcessGroup_NilAndTreeCancellation` and `TestConfigureCommandProcessGroupAndSandbox_DirectCmdRunFallback` in `internal/core/executor_test.go`.
+- **Result & Non-Regression Test**:
+  Verified by `go mod verify`, `go vet ./...`, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `5/5` parallel `go test -count=1 ./...` runs (`953 passed in 14 packages`), `go test -count=1 -p 1 -cover ./...` (`953 passed`), `go test -v ./tests/e2e/...` (`104 passed`), and `go test -count=1 ./docs/...`.
+
 ---
 
 ## 2. Technical Dead-Ends & Abandoned Leads (`IMP-XXX`)
