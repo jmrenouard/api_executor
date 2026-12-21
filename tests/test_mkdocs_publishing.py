@@ -733,7 +733,9 @@ def test_build_versioned_docs_render_htaccess_and_redirect_html() -> None:
     assert "/main/$1" in htaccess
     assert "R=302" in htaccess
     assert "ErrorDocument 404 /v2.1.0/404.html" in htaccess
-    assert 'X-Robots-Tag "noindex, follow"' in htaccess
+    assert 'X-Robots-Tag "noindex, follow" env=NOINDEX_DOC' in htaccess
+    assert "SetEnvIf Request_URI" in htaccess
+    assert "<If " not in htaccess
     assert "no-cache, no-store, must-revalidate" in htaccess
     assert "v2\\.1\\.0" in htaccess
 

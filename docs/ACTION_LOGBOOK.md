@@ -13,6 +13,18 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-096` — Replace Apache `<If>` with `mod_setenvif` Directives in `.htaccess` for IONOS Compatibility (`Issue #192`)
+
+- **Date**: 2026-12-21
+- **GitHub Issue / Branch**: `#192` — `fix/issue-192-htaccess-setenvif-ionos`
+- **Request**: Resolve HTTP `500 Internal Server Error` on IONOS caused by Apache `<If>` blocks in `.htaccess` by switching to `SetEnvIf Request_URI` + `env=` Header conditionals.
+- **Changes**:
+  - Modified [`scripts/build_versioned_docs.py`](../scripts/build_versioned_docs.py): Replaced `<If>` blocks in `render_htaccess` with `<IfModule mod_setenvif.c>` (`ROOT_REDIRECT`, `NOINDEX_DOC` with `!NOINDEX_DOC` exclusion for `latest_version`) and `env=` conditionals on `Header always set`.
+  - Modified [`tests/test_mkdocs_publishing.py`](../tests/test_mkdocs_publishing.py), [`docs/RCA_REGISTER.md`](RCA_REGISTER.md), and [`docs/ACTION_LOGBOOK.md`](ACTION_LOGBOOK.md): Added `SetEnvIf` / `no-<If` assertions and documented `RCA-063`.
+- **Result**:
+  - Live IONOS probe confirmed `200 OK` on `/v2.1.0/` (no `X-Robots-Tag`), `302` + `Cache-Control: no-cache, no-store, must-revalidate` on `/`, and `X-Robots-Tag: noindex, follow` on `/v2.0.0/`, `/main/`, and `/dev/`.
+  - `pytest tests/test_diataxis_documentation.py tests/test_mkdocs_publishing.py -q`: `25 passed`.
+
 ### `ACT-095` — Versioned Portal SEO, Root Sitemaps, `X-Robots-Tag`, and Cloudflare Beacon Persistence (`Issue #190`)
 
 - **Date**: 2026-12-21

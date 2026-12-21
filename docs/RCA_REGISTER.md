@@ -911,6 +911,18 @@ This living governance register records all errors encountered, technical dead-e
 - **Result & Non-Regression Test**:
   Verified by `pytest tests/test_diataxis_documentation.py tests/test_mkdocs_publishing.py -v` (`25 passed`) and `go test -v ./docs/...` (`10 passed`).
 
+### `RCA-063` — IONOS Shared Apache HTTP 500 on `.htaccess` `<If>` Expression Directives (`Issue #192`)
+- **Date**: `2026-12-21`
+- **Observed Symptom**:
+  After `docs-publish.yml` deployed `.htaccess` to IONOS, `https://api-executor.lightpath.fr/` endpoints returned `HTTP 500 Internal Server Error`.
+- **Root Cause Analysis (5 Whys)**:
+  1. *Why did Apache return HTTP 500?* `.htaccess` used Apache 2.4 `<If "%{REQUEST_URI} ...">` blocks inside `<IfModule mod_headers.c>`, which IONOS shared hosting `AllowOverride` policies reject at runtime.
+  2. *Root Cause*: Using `<If>` expressions instead of universally permitted `mod_setenvif` (`SetEnvIf Request_URI ...`) + `Header always set ... env=...` directives.
+- **Applied Change / Fix**:
+  Replaced `<If>` blocks in `render_htaccess` (`scripts/build_versioned_docs.py`) with `<IfModule mod_setenvif.c>` (`ROOT_REDIRECT`, `NOINDEX_DOC` excluding `latest_version`) and `env=` conditionals in `<IfModule mod_headers.c>`.
+- **Result & Non-Regression Test**:
+  Verified live on IONOS (`302` + `Cache-Control: no-cache, no-store, must-revalidate` on `/`, `200 OK` without `X-Robots-Tag` on `/v2.1.0/`, `X-Robots-Tag: noindex, follow` on `/v2.0.0/`, `/main/`, `/dev/`) and via `tests/test_mkdocs_publishing.py`.
+
 ---
 
 ## 2. Technical Dead-Ends & Abandoned Leads (`IMP-XXX`)
