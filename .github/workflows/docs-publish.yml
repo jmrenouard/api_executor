@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "overrides/**"
       - "README.md"
       - "SECURITY.md"
       - "PROJECT.md"
@@ -23,6 +24,7 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "overrides/**"
       - "README.md"
       - "SECURITY.md"
       - "PROJECT.md"
@@ -100,6 +102,10 @@ jobs:
             site_dist/versions.json \
             site_dist/index.html \
             site_dist/.htaccess \
+            site_dist/robots.txt \
+            site_dist/sitemap.xml \
+            site_dist/llms.txt \
+            site_dist/BingSiteAuth.xml \
             site_dist/main/index.html \
             site_dist/latest/index.html; do
             if [ ! -f "$required_file" ]; then
@@ -174,5 +180,9 @@ jobs:
       - name: Run live HTTPS smoke checks on api-executor.lightpath.fr
         run: |
           curl -fsSL https://api-executor.lightpath.fr/versions.json | grep -q '"version"'
+          curl -fsSL https://api-executor.lightpath.fr/robots.txt | grep -q 'Sitemap:'
+          curl -fsSL https://api-executor.lightpath.fr/sitemap.xml | grep -q 'sitemapindex'
+          curl -fsSL https://api-executor.lightpath.fr/llms.txt | grep -q 'API Executor'
+          curl -fsSL https://api-executor.lightpath.fr/BingSiteAuth.xml | grep -q '26999CE6D22B64092F4F3CB9159AC386'
           curl -fsSLI https://api-executor.lightpath.fr/latest/
           curl -fsSLI https://api-executor.lightpath.fr/main/

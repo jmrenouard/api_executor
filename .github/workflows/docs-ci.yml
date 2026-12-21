@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "overrides/**"
       - "README.md"
       - "SECURITY.md"
       - "PROJECT.md"
@@ -22,6 +23,7 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "overrides/**"
       - "README.md"
       - "SECURITY.md"
       - "PROJECT.md"

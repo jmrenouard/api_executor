@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from mkdocs.structure.files import Files
 
 DEFAULT_REPO_URL = "https://github.com/jmrenouard/api_executor"
+DEFAULT_CF_BEACON_TOKEN = "0346bf5a1da24b9996101137c0db79b4"
 VIRTUAL_DOCS: dict[str, tuple[str, str]] = {
     "overview.md": ("README.md", ""),
     "security-audit.md": ("SECURITY.md", ""),
@@ -656,6 +657,14 @@ def on_config(config: Any) -> Any:
         config.site_url = site_url.rstrip("/") + "/"
 
     config.edit_uri = "edit/main/docs/" if _effective_repo_ref() == "main" else ""
+
+    extra = getattr(config, "extra", None)
+    if not isinstance(extra, dict):
+        config.extra = {}
+        extra = config.extra
+    extra["cf_beacon_token"] = os.environ.get(
+        "CF_BEACON_TOKEN", DEFAULT_CF_BEACON_TOKEN
+    ).strip()
 
     mdx = getattr(config, "mdx_configs", None)
     if isinstance(mdx, dict):
