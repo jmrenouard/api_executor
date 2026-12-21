@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block htmltitle %}
+  {% set raw_meta_title = (page.meta.title | default('', true) | trim) if (page and page.meta and page.meta.title) else '' %}
+  {% set raw_page_title = (page.title | striptags | trim) if (page and page.title) else '' %}
+  {% set page_title = raw_meta_title if raw_meta_title else raw_page_title %}
+  {% if page and page.is_homepage %}
+    {% if page_title and page_title != config.site_name and config.site_name not in page_title %}
+      <title>{{ page_title }}</title>
+    {% else %}
+      <title>{{ config.site_name }}</title>
+    {% endif %}
+  {% elif page_title and page_title != config.site_name %}
+    <title>{{ page_title }} - {{ config.site_name }}</title>
+  {% else %}
+    <title>{{ config.site_name }}</title>
+  {% endif %}
+{% endblock %}
+
+{% block extrahead %}
+  {% if page %}
+    {% set raw_meta_title = (page.meta.title | default('', true) | trim) if (page.meta and page.meta.title) else '' %}
+    {% set raw_page_title = (page.title | striptags | trim) if page.title else '' %}
+    {% set page_title = raw_meta_title if raw_meta_title else raw_page_title %}
+    {% if page.is_homepage %}
+      {% set seo_title = page_title if (page_title and page_title != config.site_name and config.site_name not in page_title) else config.site_name %}
+    {% elif page_title and page_title != config.site_name %}
+      {% set seo_title = page_title ~ " - " ~ config.site_name %}
+    {% else %}
+      {% set seo_title = config.site_name %}
+    {% endif %}
+    {% set seo_desc = page.meta.description if (page.meta and page.meta.description) else config.site_description %}
+    {% set seo_url = page.canonical_url if page.canonical_url else config.site_url %}
+    {% set seo_image = (config.site_url ~ config.theme.logo) if (config.site_url and config.theme.logo) else "" %}
+    <meta property="og:type" content="{{ 'website' if page.is_homepage else 'article' }}">
+    <meta property="og:site_name" content="{{ config.site_name }}">
+    <meta property="og:title" content="{{ seo_title }}">
+    {% if seo_desc %}<meta property="og:description" content="{{ seo_desc }}">{% endif %}
+    {% if seo_url %}<meta property="og:url" content="{{ seo_url }}">{% endif %}
+    <meta property="og:locale" content="{{ 'fr_FR' if config.theme.language == 'fr' else 'en_US' }}">
+    {% if seo_image %}<meta property="og:image" content="{{ seo_image }}">{% endif %}
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="{{ seo_title }}">
+    {% if seo_desc %}<meta name="twitter:description" content="{{ seo_desc }}">{% endif %}
+    {% if seo_image %}<meta name="twitter:image" content="{{ seo_image }}">{% endif %}
+    {% set ld_type = "SoftwareApplication" if page.is_homepage else "TechArticle" %}
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": {{ ld_type | tojson }},
+      {% if page.is_homepage %}
+      "name": {{ config.site_name | tojson }},
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, Windows",
+      {% else %}
+      "headline": {{ seo_title | tojson }},
+      {% endif %}
+      "description": {{ (seo_desc or config.site_name) | tojson }},
+      "url": {{ (seo_url or "") | tojson }},
+      "inLanguage": {{ (config.theme.language or "en") | tojson }},
+      "codeRepository": {{ (config.repo_url or "") | tojson }},
+      "author": {
+        "@type": "Person",
+        "name": "Jean-Marie Renouard"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "LightPath",
+        "url": "https://www.lightpath.fr/"
+      }
+    }
+    </script>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ super() }}
+  {% if config.extra and config.extra.cf_beacon_token %}
+    <!-- Cloudflare Web Analytics -->
+    <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": {{ config.extra.cf_beacon_token | tojson }}}'></script>
+    <!-- End Cloudflare Web Analytics -->
+  {% endif %}
+{% endblock %}

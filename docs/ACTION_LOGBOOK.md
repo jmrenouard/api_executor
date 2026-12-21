@@ -13,6 +13,19 @@ _None._
 
 ## 2. Completed Actions (`COMPLETED`)
 
+### `ACT-095` — Versioned Portal SEO, Root Sitemaps, `X-Robots-Tag`, and Cloudflare Beacon Persistence (`Issue #190`)
+
+- **Date**: 2026-12-21
+- **GitHub Issue / Branch**: `#190` — `fix/issue-190-seo-metadata-and-versioned-docs`
+- **Request**: Implement SEO remediation for `https://api-executor.lightpath.fr/` (`robots.txt`, root `sitemap.xml`, `llms.txt`, `BingSiteAuth.xml`, `.htaccess` `X-Robots-Tag` and root `Cache-Control`, deduplicated homepage `<title>`, `og:*` / `twitter:card` / JSON-LD metadata, and source-level Cloudflare Web Analytics beacon persistence).
+- **Changes**:
+  - Created [`overrides/main.html`](../overrides/main.html): Overrode `htmltitle`, `extrahead`, and `scripts` blocks (with `page` null-safety for `404.html`) to deduplicate homepage `<title>`, emit OpenGraph, Twitter Card, Schema.org JSON-LD (`SoftwareApplication` / `TechArticle`), and inject the Cloudflare Web Analytics beacon.
+  - Modified [`mkdocs.yml`](../mkdocs.yml), [`scripts/mkdocs_hooks.py`](../scripts/mkdocs_hooks.py), and [`scripts/build_versioned_docs.py`](../scripts/build_versioned_docs.py): Wired `custom_dir: overrides`, `DEFAULT_CF_BEACON_TOKEN` with `CF_BEACON_TOKEN` override, `ALWAYS_OVERLAY_FILES` overlay for `overrides/main.html`, root `robots.txt` / `sitemap.xml` / `llms.txt` / `BingSiteAuth.xml` generation, root `Cache-Control: no-cache, no-store, must-revalidate`, and `X-Robots-Tag: noindex, follow` on `main/`, `dev/`, `master/`, and superseded releases.
+  - Modified [`.github/workflows/docs-publish.yml`](../.github/workflows/docs-publish.yml), [`.github/workflows/docs-ci.yml`](../.github/workflows/docs-ci.yml), [`tests/test_mkdocs_publishing.py`](../tests/test_mkdocs_publishing.py), [`docs/ACTION_LOGBOOK.md`](ACTION_LOGBOOK.md), and [`docs/RCA_REGISTER.md`](RCA_REGISTER.md): Added `overrides/**` path triggers, SEO artifact smoke checks, unit/E2E SEO assertions, and `RCA-062`.
+- **Result**:
+  - `pytest tests/test_diataxis_documentation.py tests/test_mkdocs_publishing.py -v`: `25 passed` (`exit 0`).
+  - `go test -v ./docs/...`: `10 passed` (`exit 0`).
+
 ### `ACT-094` — Deterministic Subprocess Readiness & Scoped Windows Orphan Verification in `internal/jobs` (`Issue #188`)
 
 - **Date**: 2026-12-07

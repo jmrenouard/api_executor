@@ -590,6 +590,14 @@ def test_mkdocs_hooks_on_config_edit_uri_and_virtual_edit_url(
     )
     hooks.on_config(cfg_tag)
     assert cfg_tag["edit_uri"] == ""
+    assert cfg_tag["extra"]["cf_beacon_token"] == hooks.DEFAULT_CF_BEACON_TOKEN
+
+    monkeypatch.setenv("CF_BEACON_TOKEN", "custom-token-123")
+    hooks.on_config(cfg_tag)
+    assert cfg_tag["extra"]["cf_beacon_token"] == "custom-token-123"
+    monkeypatch.setenv("CF_BEACON_TOKEN", "")
+    hooks.on_config(cfg_tag)
+    assert cfg_tag["extra"]["cf_beacon_token"] == ""
 
     page_tag = _FakePage(
         "overview.md",
@@ -725,6 +733,19 @@ def test_build_versioned_docs_render_htaccess_and_redirect_html() -> None:
     assert "/main/$1" in htaccess
     assert "R=302" in htaccess
     assert "ErrorDocument 404 /v2.1.0/404.html" in htaccess
+    assert 'X-Robots-Tag "noindex, follow"' in htaccess
+    assert "no-cache, no-store, must-revalidate" in htaccess
+    assert "v2\\.1\\.0" in htaccess
+
+    robots_txt = builder.render_robots_txt("https://api-executor.lightpath.fr")
+    assert "Disallow: /main/" in robots_txt
+    assert "Sitemap: https://api-executor.lightpath.fr/sitemap.xml" in robots_txt
+    sitemap_xml = builder.render_root_sitemap_xml(["https://api-executor.lightpath.fr/v2.1.0/sitemap.xml"])
+    assert "<sitemapindex" in sitemap_xml
+    assert "https://api-executor.lightpath.fr/v2.1.0/sitemap.xml" in sitemap_xml
+    llms_txt = builder.render_llms_txt("https://api-executor.lightpath.fr", "v2.1.0")
+    assert "https://api-executor.lightpath.fr/v2.1.0/" in llms_txt
+    assert "26999CE6D22B64092F4F3CB9159AC386" in builder.BINGSITEAUTH_XML
 
     redirect_html = builder.render_redirect_html("/v2.1.0/", "API Executor Documentation")
     assert "<!doctype html>" in redirect_html.lower()
@@ -776,6 +797,10 @@ def test_build_versioned_docs_end_to_end_worktree_v210_and_v200(tmp_path: Path) 
         out_dir / "versions.json",
         out_dir / "index.html",
         out_dir / ".htaccess",
+        out_dir / "robots.txt",
+        out_dir / "sitemap.xml",
+        out_dir / "llms.txt",
+        out_dir / "BingSiteAuth.xml",
         out_dir / "latest" / "index.html",
         out_dir / "dev" / "index.html",
         out_dir / "main" / "index.html",
@@ -786,6 +811,15 @@ def test_build_versioned_docs_end_to_end_worktree_v210_and_v200(tmp_path: Path) 
     ]
     for path in expected_files:
         assert path.is_file(), f"Expected built artifact missing: {path}"
+
+    v210_html = (out_dir / "v2.1.0" / "index.html").read_text(encoding="utf-8")
+    assert "<title>API Executor Documentation</title>" in v210_html
+    assert "API Executor Documentation - API Executor Documentation" not in v210_html
+    assert 'property="og:title"' in v210_html
+    assert 'name="twitter:card"' in v210_html
+    assert '"@type": "SoftwareApplication"' in v210_html
+    assert "0346bf5a1da24b9996101137c0db79b4" in v210_html
+    assert "https://api-executor.lightpath.fr/v2.1.0/sitemap.xml" in (out_dir / "sitemap.xml").read_text(encoding="utf-8")
 
     manifest = json.loads((out_dir / "versions.json").read_text(encoding="utf-8"))
     assert isinstance(manifest, list)
@@ -859,6 +893,7 @@ def test_docs_publish_workflow_triggers_permissions_build_and_sftp_deploy() -> N
     assert triggers["push"]["branches"] == ["main"]
     assert triggers["pull_request"]["branches"] == ["main"]
     assert triggers["push"]["paths"] == triggers["pull_request"]["paths"]
+    assert "overrides/**" in triggers["push"]["paths"]
     for required_path in (
         "docs/**",
         "mkdocs.yml",

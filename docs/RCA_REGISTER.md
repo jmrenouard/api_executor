@@ -897,6 +897,20 @@ This living governance register records all errors encountered, technical dead-e
 - **Result & Non-Regression Test**:
   Verified by `go vet ./internal/jobs/...`, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o NUL ./internal/jobs`, `go test -v -count=1 -cover -run "TestChallenger_Cancellation_" ./internal/jobs/...` (`3.5478ms` and `20.9955ms` cancellation latencies, `45.3%` coverage), and `go test -count=1 -cover ./internal/jobs/...` (`83.9%` coverage).
 
+### `RCA-062` — Duplicate Homepage `<title>`, Missing Root SEO Files, Unmanaged `noindex`, and `404.html` `page=None` Template Crash (`Issue #190`)
+- **Date**: `2026-12-21`
+- **Observed Symptom**:
+  1. `https://api-executor.lightpath.fr/v2.1.0/` emitted `<title>API Executor Documentation - API Executor Documentation</title>`, lacked root `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `og:*`, `twitter:*`, JSON-LD, and `X-Robots-Tag: noindex, follow` on `/main/` and `/v2.0.0/`, and relied on post-deploy HTML injection for the Cloudflare Web Analytics beacon.
+  2. Initial `overrides/main.html` threw `jinja2.exceptions.UndefinedError: 'None' has no attribute 'meta'` during `404.html` rendering because `page` is `None` in MkDocs Material error templates.
+- **Root Cause Analysis (5 Whys)**:
+  1. *Why did homepage `<title>` duplicate?* `docs/index.md` set `title: API Executor Documentation` equal to `config.site_name`, causing Material's default `htmltitle` block to render `{{ page.meta.title }} - {{ config.site_name }}`.
+  2. *Why did `overrides/main.html` crash on `404.html`?* Material renders `404.html` without a `Page` object (`page = None`), so unguarded `page.meta.title` attribute lookups fail.
+  3. *Root Cause*: Missing `overrides/main.html` SEO template with `page` null-safety, missing root SEO/htaccess generation in `build_versioned_docs.py`, and missing source-level Cloudflare beacon configuration.
+- **Applied Change / Fix**:
+  Added null-safe `overrides/main.html`, `DEFAULT_CF_BEACON_TOKEN` (`CF_BEACON_TOKEN` override) in `scripts/mkdocs_hooks.py`, `ALWAYS_OVERLAY_FILES` + root SEO files + `.htaccess` `X-Robots-Tag` / `Cache-Control` in `scripts/build_versioned_docs.py`, and workflow/test checks.
+- **Result & Non-Regression Test**:
+  Verified by `pytest tests/test_diataxis_documentation.py tests/test_mkdocs_publishing.py -v` (`25 passed`) and `go test -v ./docs/...` (`10 passed`).
+
 ---
 
 ## 2. Technical Dead-Ends & Abandoned Leads (`IMP-XXX`)
