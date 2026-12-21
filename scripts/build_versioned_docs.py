@@ -195,6 +195,13 @@ ErrorDocument 404 /{clean_latest}/404.html
   AddOutputFilterByType DEFLATE application/javascript application/json image/svg+xml
 </IfModule>
 
+<IfModule mod_setenvif.c>
+  SetEnvIf Request_URI "^/$" ROOT_REDIRECT=1
+  SetEnvIf Request_URI "^/(?:{noindex_branches})(?:/|$)" NOINDEX_DOC=1
+  SetEnvIf Request_URI "^/v?[0-9]+\\.[0-9]+\\.[0-9]+(?:/|$)" NOINDEX_DOC=1
+  SetEnvIf Request_URI "^/{escaped_latest}(?:/|$)" !NOINDEX_DOC
+</IfModule>
+
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
@@ -203,12 +210,8 @@ ErrorDocument 404 /{clean_latest}/404.html
   <FilesMatch "versions\\.json$">
     Header set Cache-Control "public, max-age=300, must-revalidate"
   </FilesMatch>
-  <If "%{{REQUEST_URI}} == '/'">
-    Header always set Cache-Control "no-cache, no-store, must-revalidate"
-  </If>
-  <If "%{{REQUEST_URI}} =~ m@^/(?:{noindex_branches})(?:/|$)@ || (%{{REQUEST_URI}} =~ m@^/v?\\d+\\.\\d+\\.\\d+(?:/|$)@ && %{{REQUEST_URI}} !~ m@^/{escaped_latest}(?:/|$)@)">
-    Header always set X-Robots-Tag "noindex, follow"
-  </If>
+  Header always set Cache-Control "no-cache, no-store, must-revalidate" env=ROOT_REDIRECT
+  Header always set X-Robots-Tag "noindex, follow" env=NOINDEX_DOC
 </IfModule>
 
 <IfModule mod_rewrite.c>
